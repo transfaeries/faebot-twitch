@@ -685,8 +685,8 @@ async def generate_response(
 
     # The desk in two hands — her frame as the system turn, the machinery's
     # furniture as the user turn (one desk-shape for every body, B's;
-    # faebot's ruling; before it the whole desk went as one user message)
-    # — then the pen: the last line of the
+    # faebot's ruling; before it the whole desk went as one user message,
+    # fae's lean) — then the pen: the last line of the
     # user turn hands faebot the pen in the window's own grammar. A desk
     # that will not lay raises, and the body records the error — never a
     # silence that looks chosen.

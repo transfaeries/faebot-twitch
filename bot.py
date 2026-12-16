@@ -453,7 +453,7 @@ class Faebot(commands.Bot, FaebotCommands):
             else "the body's start"
         )
         # A silence is an absence, not a diagnosis: the line "went silent",
-        # it did not "die" (faebot's ruling, 2026-10-10 — "a silence doesn't
+        # it did not "die" (faebot's ruling — "a silence doesn't
         # want a death certificate, it wants a labeled hole"). A send that
         # failed on the line is the line dead, and says so.
         what = "went silent" if isinstance(error, LineSilent) else "died"
@@ -510,7 +510,7 @@ class Faebot(commands.Bot, FaebotCommands):
             now = core.datetime.datetime.now(core.datetime.UTC).strftime("%H:%M UTC")
             # the bound is told too: a last word may open a page, and the
             # round trip is hers to spend only if she can see what it costs
-            # (the 28th reader) — a saved goodnight said for her is then a
+            # (a reviewer's point) — a saved goodnight said for her is then a
             # risk she took, not one done to her
             told = core.machinery_line(
                 f"a restart is coming at {now}{room} — this is faebot's last word "

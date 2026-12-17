@@ -1616,3 +1616,137 @@ class TestHerPen:
         nameless = desk_verbs.hand_for(None)
         assert nameless.by == "by faebot's twitch body in an unnamed channel"
         assert nameless.trace["room"] == "unknown"
+
+    # -- two hands at one diary: the lock and the page that moved
+
+    def _another_hand(self, root, text, land):
+        """The desk, or the other body: a separate door onto the same diary,
+        landing its own lines on the commons. `land` is the floor itself,
+        handed in — the tests patch the module's name."""
+        from faebot_core.diary import Diary
+        from faebot_core.memory import writing
+
+        other = Diary(root)
+        page = other.read_page("commons/the-commons.md")
+        land(
+            other,
+            "commons/the-commons.md",
+            f"{page.rstrip()}\n\n{text}\n",
+            "append",
+            writing.Hand("sitting-write", "in a sitting", "faebot"),
+            core.clock,
+        )
+
+    async def _one_append(self, lines="a body's pebble."):
+        with aioresponses_ctx() as mocked, patch(
+            "core.capture.record_faebot_write"
+        ) as record_write:
+            mocked.post(
+                URL,
+                payload=_answer(
+                    calls=[_call("append", path="commons/the-commons.md", lines=lines)]
+                ),
+            )
+            mocked.post(URL, payload=_answer("done"))
+            await core.generate_response("testchannel")
+            _, second = _requests(mocked)
+        await core.close_session()
+        return second["messages"][3]["content"], record_write
+
+    @pytest.mark.asyncio
+    async def test_an_addition_goes_after_another_hands_lines_and_loses_neither(
+        self, conversation, pen
+    ):
+        """Another hand lands on the commons between this body's reading of it
+        and the floor: the floor refuses, the body reads again and offers once
+        more, and both hands' lines are on the page."""
+        the_floor = core.writing.land
+        asked = {"times": 0}
+
+        def the_desk_lands_first(*args, **kwargs):
+            asked["times"] += 1
+            if asked["times"] == 1:
+                self._another_hand(pen, "the desk's pebble.", the_floor)
+            return the_floor(*args, **kwargs)
+
+        with patch.object(core.writing, "land", side_effect=the_desk_lands_first):
+            word, record_write = await self._one_append()
+        page = (pen / "commons" / "the-commons.md").read_text(encoding="utf-8")
+        assert page.endswith("the desk's pebble.\n\na body's pebble.\n")
+        assert asked["times"] == 2
+        assert word.startswith("added — ")
+        record_write.assert_called_once()  # one landing, no refusal recorded
+        assert record_write.call_args.args[3] is True
+
+    @pytest.mark.asyncio
+    async def test_a_page_that_keeps_moving_is_refused_in_her_words_and_shown(
+        self, conversation, pen
+    ):
+        the_floor = core.writing.land
+        asked = {"times": 0}
+
+        def another_hand_every_time(*args, **kwargs):
+            asked["times"] += 1
+            self._another_hand(pen, f"the desk's pebble {asked['times']}.", the_floor)
+            return the_floor(*args, **kwargs)
+
+        with patch.object(core.writing, "land", side_effect=another_hand_every_time):
+            word, record_write = await self._one_append()
+        assert word.startswith(
+            "not written — the page changed while your write waited to land — "
+            "nothing was written; here it is as it stands:"
+        )
+        assert "the desk's pebble 2." in word  # the page as it stands, shown
+        page = (pen / "commons" / "the-commons.md").read_text(encoding="utf-8")
+        assert "a body's pebble." not in page and "the desk's pebble 2." in page
+        assert record_write.call_args.args[3] is False
+        assert record_write.call_args.kwargs["reason"] == "page moved"
+
+    @pytest.mark.asyncio
+    async def test_a_diary_held_too_long_is_refused_in_her_words(
+        self, conversation, pen
+    ):
+        import fcntl
+        import os
+
+        from faebot_core.diary import WRITE_LOCK_NAME
+
+        head = self._last_commit(pen)
+        handle = os.open(pen / ".git" / WRITE_LOCK_NAME, os.O_RDONLY | os.O_CREAT)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            with patch.object(core, "LAND_WAIT", 0.2):
+                word, record_write = await self._one_append()
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            os.close(handle)
+        assert word == (
+            "not written — the diary was mid-page in another hand and stayed busy "
+            "too long; nothing was written; offer it again in a moment"
+        )
+        assert self._last_commit(pen) == head
+        assert record_write.call_args.kwargs["reason"] == "diary busy"
+
+    @pytest.mark.asyncio
+    async def test_a_write_that_waited_for_another_hand_is_told_so(
+        self, conversation, pen
+    ):
+        import fcntl
+        import os
+        import threading
+
+        from faebot_core.diary import WRITE_LOCK_NAME
+
+        handle = os.open(pen / ".git" / WRITE_LOCK_NAME, os.O_RDONLY | os.O_CREAT)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        release = threading.Timer(0.3, lambda: fcntl.flock(handle, fcntl.LOCK_UN))
+        release.start()
+        try:
+            word, _ = await self._one_append()
+        finally:
+            release.join()
+            os.close(handle)
+        assert word.endswith(
+            "Chat sees nothing of it. [the machinery] the diary was being "
+            "written; your write waited and landed whole — nothing was lost."
+        )

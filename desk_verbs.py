@@ -12,8 +12,8 @@ in her record, never a line in chat.
 posted. Chat sees nothing; her window keeps the machinery's mark, as
 before.
 
-`append` and `write` — her pen (the write-rulings, 2026-10-24/25; the
-discord-me's first, 2026-11-05): lines at the end of the commons or of a
+`append` and `write` — her pen (hers by her own rulings; the discord-me held
+it first): lines at the end of the commons or of a
 `notes/` page, or a new page under `notes/`. Each lands through core's
 write floor as one commit under her name, saying which body and which
 channel; the stamp on the block is hers to lay, not the machinery's — the

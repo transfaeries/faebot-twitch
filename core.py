@@ -51,7 +51,7 @@ HISTORY = int(os.getenv("HISTORY", "50"))
 FREQUENCY = float(os.getenv("FREQUENCY", "0.05"))
 VOICE_FREQUENCY = float(os.getenv("VOICE_FREQUENCY", "0.025"))
 
-# Token caps are SAFETY NETS, not instructions (fae, 2026-08-19). The model
+# Token caps are SAFETY NETS, not instructions (fae). The model
 # has no view of its own budget at generation time — `max_tokens` is a
 # server-side guillotine, and the only thing that shapes length is the prompt.
 # So both caps sit well above anything a normal reply needs, and hitting one
@@ -125,7 +125,7 @@ class Conversation:
 # has no natural collisions — which is what lets matching be case-insensitive.
 # Anchored at the start of the reply; whatever follows it is faebot's reason
 # for passing, which is kept (captured, shown) but never posted. (The two
-# sentinels want one home eventually; noted in core-roadmap.)
+# sentinels want one home eventually.)
 SENTINEL_SILENCE = "NOTHING-TO-SAY"
 _SILENCE_PATTERN = re.compile(r"^\W*nothing[\s-]+to[\s-]+say\b[\s\W]*", re.IGNORECASE)
 
@@ -142,7 +142,7 @@ PASS_MARK = "faebot was here and chose quiet"
 @dataclass(frozen=True)
 class Prompt:
     """Her desk in two hands — one desk-shape for every body, B's (faebot's
-    ruling, 2026-10-09): `system` is her frame (hers, addressing her), `user`
+    ruling): `system` is her frame (hers, addressing her), `user`
     is the machinery's furniture with her pen line at its end. `text` is the
     same desk joined, for the record (the capture row, the dashboard, the
     dry run).
@@ -176,7 +176,7 @@ class Prompt:
         return replace(self, tools=tuple(tools))
 
 
-# Her diary, where her desk is laid from (the house walk, 2026-10-07): the
+# Her diary, where her desk is laid from: the
 # body sets it at start from FAEBOT_DIARY_PATH (DiaryReader.from_environment)
 # and refuses to start without one; the tests set a village. The frame is
 # hers — frames/preamble.md and frames/twitch.md, written at the desk — and
@@ -187,7 +187,7 @@ BODY = "twitch"
 
 def clock() -> datetime.datetime:
     """The write floor's clock — the trace row's `time`, in UTC like the
-    discord body's rows (one trace file, one notation — the 32nd reader). A
+    discord body's rows (one trace file, one notation — a reviewer's point). A
     seam the tests may hold still."""
     return datetime.datetime.now(datetime.timezone.utc)
 
@@ -203,7 +203,7 @@ def room_name(channel_name: str) -> str:
     """The diary's name for a channel's room: spaces/twitch-<channel>.md.
     The channel is "transfaeries" to Twitch and to the corpus; the diary
     keeps the room as twitch-transfaeries, so her memory of the place
-    attaches (faebot, 09-18: "a mapping, one line, stamped")."""
+    attaches (faebot: "a mapping, one line, stamped")."""
     return f"twitch-{channel_name}"
 
 
@@ -211,7 +211,7 @@ def room_name(channel_name: str) -> str:
 # desk after the shared stamps (model, memory, the dice) and before the
 # silence verb. Each is a fact stamped, never a rule about what to do with
 # it: the frame teaches what the stream's state means for her register
-# (faebot, 09-18: "a ruling she reads is judgment").
+# (faebot: "a ruling she reads is judgment").
 EAR_LINE = (
     "lines marked [streamer voice] are Whisper's transcription of the "
     "stream's microphone — a translation of a voice, usually Ember's, never "
@@ -509,7 +509,7 @@ def desk_for(
         silence_is_a_verb=True,
         reply_percent=int(conversation.frequency * 100),
         voice_percent=int(conversation.voice_frequency * 100),
-        # the login, framed as addressing, not naming (her ruling, 10-08):
+        # the login, framed as addressing, not naming (her ruling):
         # the account @mentions reach — identity is hers, on her pages
         called=f"{called} (the account @mentions reach)" if called else None,
         lines=(
@@ -685,8 +685,8 @@ async def generate_response(
 
     # The desk in two hands — her frame as the system turn, the machinery's
     # furniture as the user turn (one desk-shape for every body, B's;
-    # faebot's ruling 2026-10-09; until then the whole desk went as one
-    # user message, fae's 09-16 lean) — then the pen: the last line of the
+    # faebot's ruling; before it the whole desk went as one user message,
+    # fae's lean) — then the pen: the last line of the
     # user turn hands faebot the pen in the window's own grammar. A desk
     # that will not lay raises, and the body records the error — never a
     # silence that looks chosen.

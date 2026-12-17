@@ -60,10 +60,16 @@ VOICE_FREQUENCY = float(os.getenv("VOICE_FREQUENCY", "0.025"))
 # sharing one purse let deliberation eat the reply).
 GENERATION_CAP = int(os.getenv("GENERATION_CAP", "500"))
 REASONING_CAP = int(os.getenv("REASONING_CAP", "8000"))
+# Said on the result line when an addition met another hand's lines on the
+# way in and was set after them: contention she should hear of, even though
+# nothing was refused.
+WENT_AFTER_WORD = "another hand's lines landed on the page first; yours went after them"
 # How long her pen waits for another hand to finish with the diary before it
 # is told the diary stayed busy. Short on purpose: the wait is spent on the
 # event loop (see `_land`).
-LAND_WAIT = float(os.getenv("LAND_WAIT", "3"))
+LAND_WAIT = min(
+    float(os.getenv("LAND_WAIT", "3")), 4.0
+)  # never past the loop's patience
 
 # Sampling is PINNED, not rolled (2026-08-21). The per-generation lottery
 # (temperature 0.75–1.5, top_p 0.5–1.0) dates from the gemini-flash era; on
@@ -1049,6 +1055,7 @@ def _land(
     generation_id: str | None,
     base: str | None | writing.Unchecked = writing.UNCHECKED,
     ask_again_if_moved: bool = False,
+    went_after: bool = False,
 ) -> str | None:
     """Her pen's last steps — core's write floor, with this body's hand: one
     commit under her name naming the body and the channel, the trace row,
@@ -1070,9 +1077,11 @@ def _land(
     try:
         # The floor waits for the diary's lock ON this body's event loop, so
         # the wait is kept short here: another hand's write is a few hundred
-        # milliseconds, and a chat that goes quiet for LAND_WAIT at the very
-        # worst is a better trade than landing from a thread beside objects
-        # that belong to the loop.
+        # milliseconds. The pause is the whole loop's, not chat's alone —
+        # the ear's deliveries and the dashboard wait with her, for LAND_WAIT
+        # at the very worst (kept under the ear's five-second delivery
+        # timeout) — and that is still a better trade than landing from a
+        # thread beside objects that belong to the loop.
         sha = writing.land(
             diary, rel, body, verb, hand, clock, base=base, wait=LAND_WAIT
         )
@@ -1157,7 +1166,8 @@ def _land(
     )
     said = "added — the lines are at the end of" if verb == "append" else "written —"
     waited = f" {MACHINERY} {writing.WAITED_WORD}." if sha.waited else ""
-    return f"{said} {rel} (commit {sha[:7]}). Chat sees nothing of it.{waited}"
+    after = f" {MACHINERY} {WENT_AFTER_WORD}." if went_after else ""
+    return f"{said} {rel} (commit {sha[:7]}). Chat sees nothing of it.{waited}{after}"
 
 
 def _verb_append(
@@ -1214,8 +1224,9 @@ def _verb_append(
         )
     # Read, set the lines at the end, land — saying what was read. If another
     # hand landed on the page in between, read it again and offer once more:
-    # an addition loses nothing by going after theirs. A second miss is told
-    # to her like any other.
+    # an addition loses nothing by going after theirs, and she is told it
+    # went after them. A second miss is told to her like any other; the
+    # first is not a row, because nothing was refused her.
     for first_try in (True, False):
         read = diary.read_page(rel)
         body = f"{read.rstrip(chr(10))}\n\n{added}\n"
@@ -1229,6 +1240,7 @@ def _verb_append(
             generation_id,
             base=read,
             ask_again_if_moved=first_try,
+            went_after=not first_try,
         )
         if landed is not None:
             return landed

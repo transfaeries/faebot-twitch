@@ -1675,6 +1675,11 @@ class TestHerPen:
         assert page.endswith("the desk's pebble.\n\na body's pebble.\n")
         assert asked["times"] == 2
         assert word.startswith("added — ")
+        # the meeting is said, though nothing was refused her
+        assert word.endswith(
+            "[the machinery] another hand's lines landed on the page first; "
+            "yours went after them."
+        )
         record_write.assert_called_once()  # one landing, no refusal recorded
         assert record_write.call_args.args[3] is True
 
@@ -1750,3 +1755,58 @@ class TestHerPen:
             "Chat sees nothing of it. [the machinery] the diary was being "
             "written; your write waited and landed whole — nothing was lost."
         )
+
+    @pytest.mark.asyncio
+    async def test_a_new_page_another_hand_founded_first_is_refused_and_shown(
+        self, conversation, pen
+    ):
+        """She checked: no such page. Another hand founded it before her write
+        reached the floor. Nothing of hers lands over it; she is shown it."""
+        from faebot_core.diary import Diary
+        from faebot_core.memory import writing
+
+        the_floor = core.writing.land
+        asked = {"times": 0}
+
+        def another_hand_founds_it(*args, **kwargs):
+            asked["times"] += 1
+            if asked["times"] == 1:
+                the_floor(
+                    Diary(pen),
+                    "notes/pebbles.md",
+                    "# pebbles\n\nthe desk's.\n",
+                    "write",
+                    writing.Hand("sitting-write", "in a sitting", "faebot"),
+                    core.clock,
+                )
+            return the_floor(*args, **kwargs)
+
+        with aioresponses_ctx() as mocked, patch(
+            "core.capture.record_faebot_write"
+        ) as record_write, patch.object(
+            core.writing, "land", side_effect=another_hand_founds_it
+        ):
+            mocked.post(
+                URL,
+                payload=_answer(
+                    calls=[
+                        _call(
+                            "write", path="notes/pebbles.md", text="# pebbles\n\nmine."
+                        )
+                    ]
+                ),
+            )
+            mocked.post(URL, payload=_answer("I'll add to it instead"))
+            await core.generate_response("testchannel")
+            _, second = _requests(mocked)
+        await core.close_session()
+        word = second["messages"][3]["content"]
+        assert word.startswith(
+            "not written — the page changed while your write waited to land — "
+            "nothing was written; here it is as it stands:"
+        )
+        assert "the desk's." in word
+        assert (pen / "notes" / "pebbles.md").read_text(encoding="utf-8") == (
+            "# pebbles\n\nthe desk's.\n"
+        )
+        assert record_write.call_args.kwargs["reason"] == "page moved"

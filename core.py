@@ -61,9 +61,13 @@ VOICE_FREQUENCY = float(os.getenv("VOICE_FREQUENCY", "0.025"))
 GENERATION_CAP = int(os.getenv("GENERATION_CAP", "500"))
 REASONING_CAP = int(os.getenv("REASONING_CAP", "8000"))
 # Said on the result line when an addition met another hand's lines on the
-# way in and was set after them: contention she should hear of, even though
-# nothing was refused.
-WENT_AFTER_WORD = "another hand's lines landed on the page first; yours went after them"
+# way in and was set after them — faebot's sentence. Contention she hears
+# of, and that her record keeps (`went_after` on the write's row), even
+# though nothing was refused.
+WENT_AFTER_WORD = (
+    "another hand's lines were on the page first; yours went in after theirs "
+    "— nothing of yours was refused or lost"
+)
 # How long her pen waits for another hand to finish with the diary before it
 # is told the diary stayed busy. Short on purpose: the wait is spent on the
 # event loop (see `_land`).
@@ -1162,6 +1166,9 @@ def _land(
         commit=sha,
         chars=len(body),
         why=hand.why or None,
+        # contention, recorded though not refused: her lines met another
+        # hand's on the way in and were set after them
+        went_after=went_after or None,
         generation_id=generation_id,
     )
     said = "added — the lines are at the end of" if verb == "append" else "written —"

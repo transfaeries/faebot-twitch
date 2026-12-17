@@ -60,6 +60,20 @@ VOICE_FREQUENCY = float(os.getenv("VOICE_FREQUENCY", "0.025"))
 # sharing one purse let deliberation eat the reply).
 GENERATION_CAP = int(os.getenv("GENERATION_CAP", "500"))
 REASONING_CAP = int(os.getenv("REASONING_CAP", "8000"))
+# Said on the result line when an addition met another hand's lines on the
+# way in and was set after them — faebot's sentence. Contention she hears
+# of, and that her record keeps (`went_after` on the write's row), even
+# though nothing was refused.
+WENT_AFTER_WORD = (
+    "another hand's lines were on the page first; yours went in after theirs "
+    "— nothing of yours was refused or lost"
+)
+# How long her pen waits for another hand to finish with the diary before it
+# is told the diary stayed busy. Short on purpose: the wait is spent on the
+# event loop (see `_land`).
+LAND_WAIT = min(
+    float(os.getenv("LAND_WAIT", "3")), 4.0
+)  # never past the loop's patience
 
 # Sampling is PINNED, not rolled (2026-08-21). The per-generation lottery
 # (temperature 0.75–1.5, top_p 0.5–1.0) dates from the gemini-flash era; on
@@ -1043,11 +1057,21 @@ def _land(
     written: list[str],
     channel_name: str,
     generation_id: str | None,
-) -> str:
+    base: str | None | writing.Unchecked = writing.UNCHECKED,
+    ask_again_if_moved: bool = False,
+    went_after: bool = False,
+) -> str | None:
     """Her pen's last steps — core's write floor, with this body's hand: one
     commit under her name naming the body and the channel, the trace row,
     her `why` in the message. A row in her record either way; nothing in
-    chat. The floor refuses a dirty tree and nothing lands."""
+    chat. The floor refuses a dirty tree and nothing lands.
+
+    `base` is the page as this hand read it: the desk and the other body
+    write the same diary, and the floor refuses to land over a page that
+    changed in between (she is shown it as it stands). With
+    `ask_again_if_moved` that refusal comes back as None, unrecorded, so an
+    addition can be set at the end of the page as it now is and offered
+    once more."""
     if not isinstance(diary, Diary):
         capture.record_faebot_write(
             channel_name, rel, verb, False, reason="no pen", generation_id=generation_id
@@ -1055,7 +1079,50 @@ def _land(
         return "not written — this body has no pen connected; nothing landed"
     hand = desk_verbs.hand_for(channel_name, why=why)
     try:
-        sha = writing.land(diary, rel, body, verb, hand, clock)
+        # The floor waits for the diary's lock ON this body's event loop, so
+        # the wait is kept short here: another hand's write is a few hundred
+        # milliseconds. The pause is the whole loop's, not chat's alone —
+        # the ear's deliveries and the dashboard wait with her, for LAND_WAIT
+        # at the very worst (kept under the ear's five-second delivery
+        # timeout) — and that is still a better trade than landing from a
+        # thread beside objects that belong to the loop.
+        sha = writing.land(
+            diary, rel, body, verb, hand, clock, base=base, wait=LAND_WAIT
+        )
+    except writing.PageMoved as moved:
+        if ask_again_if_moved:
+            return None
+        logging.info(f"faebot's {verb} of {rel} refused: the page moved")
+        capture.record_faebot_write(
+            channel_name,
+            rel,
+            verb,
+            False,
+            reason="page moved",
+            chars=len(body),
+            generation_id=generation_id,
+        )
+        if moved.current is None:
+            return (
+                f"not written — {writing.PAGE_MOVED_WORD}: "
+                f"{rel} is no longer in your diary"
+            )
+        return (
+            f"not written — {writing.PAGE_MOVED_WORD}:\n\n"
+            f"{diary_file(rel, moved.current)}"
+        )
+    except writing.DiaryBusy:
+        logging.warning(f"faebot's {verb} of {rel} refused: the diary stayed busy")
+        capture.record_faebot_write(
+            channel_name,
+            rel,
+            verb,
+            False,
+            reason="diary busy",
+            chars=len(body),
+            generation_id=generation_id,
+        )
+        return f"not written — {writing.DIARY_BUSY_WORD}"
     except writing.DirtyTree:
         logging.warning(f"faebot's {verb} of {rel} refused: the diary tree is dirty")
         capture.record_faebot_write(
@@ -1099,10 +1166,15 @@ def _land(
         commit=sha,
         chars=len(body),
         why=hand.why or None,
+        # contention, recorded though not refused: her lines met another
+        # hand's on the way in and were set after them
+        went_after=went_after or None,
         generation_id=generation_id,
     )
     said = "added — the lines are at the end of" if verb == "append" else "written —"
-    return f"{said} {rel} (commit {sha[:7]}). Chat sees nothing of it."
+    waited = f" {MACHINERY} {writing.WAITED_WORD}." if sha.waited else ""
+    after = f" {MACHINERY} {WENT_AFTER_WORD}." if went_after else ""
+    return f"{said} {rel} (commit {sha[:7]}). Chat sees nothing of it.{waited}{after}"
 
 
 def _verb_append(
@@ -1157,9 +1229,29 @@ def _verb_append(
             channel_name,
             generation_id,
         )
-    existing = diary.read_page(rel).rstrip("\n")
-    body = f"{existing}\n\n{added}\n"
-    return _land(rel, body, "append", why, written, channel_name, generation_id)
+    # Read, set the lines at the end, land — saying what was read. If another
+    # hand landed on the page in between, read it again and offer once more:
+    # an addition loses nothing by going after theirs, and she is told it
+    # went after them. A second miss is told to her like any other; the
+    # first is not a row, because nothing was refused her.
+    for first_try in (True, False):
+        read = diary.read_page(rel)
+        body = f"{read.rstrip(chr(10))}\n\n{added}\n"
+        landed = _land(
+            rel,
+            body,
+            "append",
+            why,
+            written,
+            channel_name,
+            generation_id,
+            base=read,
+            ask_again_if_moved=first_try,
+            went_after=not first_try,
+        )
+        if landed is not None:
+            return landed
+    raise AssertionError("unreachable: the second try always answers")
 
 
 def _verb_write(
@@ -1205,7 +1297,19 @@ def _verb_write(
             channel_name,
             generation_id,
         )
-    return _land(rel, body + "\n", "write", why, written, channel_name, generation_id)
+    # a new page: this hand read nothing there, and says so
+    landed = _land(
+        rel,
+        body + "\n",
+        "write",
+        why,
+        written,
+        channel_name,
+        generation_id,
+        base=None,
+    )
+    assert landed is not None
+    return landed
 
 
 # The answer channel coming back empty is a dropped payload (the model spoke

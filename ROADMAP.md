@@ -48,7 +48,7 @@ Note: `core.py` is designed to work cleanly with asyncpg (Phase 5) — conversat
 
 ## Phase 5: Database Integration
 - [ ] PostgreSQL setup with asyncpg (port from Discord bot)
-- [ ] Replace permalog.txt with structured DB logging (conversations, transcriptions)
+- [x] permalog.txt retired — the service log already carries every generation and every pass (structured records: the capture files)
 - [ ] Conversation persistence across restarts
 - [ ] Queryable history for training data collection
 

@@ -808,18 +808,6 @@ class TestGenerateResponse:
         assert result.text == "hi transf23Botlove bye"
         await core.close_session()
 
-    @pytest.mark.asyncio
-    @patch("core.permalog")
-    async def test_permalog_gets_called(self, mock_permalog, conversation):
-        with aioresponses_ctx() as mocked:
-            mocked.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                payload={"choices": [{"message": {"content": "logged"}}]},
-            )
-            await core.generate_response("testchannel")
-        assert mock_permalog.call_count >= 2  # params + response
-        await core.close_session()
-
 
 # ── event queue ──────────────────────────────────────────────────────
 

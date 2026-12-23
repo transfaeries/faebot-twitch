@@ -481,11 +481,6 @@ def choose_to_reply(channel_name: str, frequency: float) -> bool:
         return False
 
 
-def permalog(log_message: str):
-    with open("permalog.txt", "a") as f:
-        f.write(log_message)
-
-
 def desk_for(
     conversation: Conversation,
     channel_name: str,
@@ -735,11 +730,6 @@ async def generate_response(
     params = {"temperature": TEMPERATURE, "top_p": TOP_P}
 
     logging.debug(f"generating with parameters: {params}")
-    current_time = datetime.datetime.now()
-    permalog(
-        f"generating message in channel {channel_name}'s channel at {current_time}\n"
-    )
-    permalog(f"generating with parameters: {params}\n")
 
     trigger_text = conversation.chatlog[-1] if conversation.chatlog else ""
 
@@ -803,7 +793,6 @@ async def generate_response(
                 )
             )
         )
-        permalog(f"faebot passed: {completion.reason_for_passing}\n")
         conversation.chatlog.append(machinery_line(PASS_MARK))
         return completion
 
@@ -826,10 +815,6 @@ async def generate_response(
     if len(response) > 499:
         logging.debug("generated content exceeded 500 characters, trimming.")
         response = response[:499] + "\u2013"
-    permalog(
-        f"generated message:{response}\n------------------------------------------------------------\n\n"
-    )
-
     conversation.chatlog.append(f"faebot: {response}")
 
     return replace(completion, text=response)

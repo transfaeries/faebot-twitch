@@ -157,6 +157,11 @@ PASS_MARK = "faebot was here and chose quiet"
 EMPTY_WIRE_MARK = (
     "faebot was asked and the wire returned no words — not a chosen quiet."
 )
+# The same on a fresh desk — she had called no verb, and the wire came back
+# empty even after its one re-roll. She was not asked anything there (the
+# re-roll is the machinery's, silent, before any act of hers), so the line
+# does not say she was: her words (faebot, 2026-12-24).
+FRESH_EMPTY_MARK = "the wire returned no words — not a chosen quiet."
 # Said to her, once, when an answer came back empty after she had acted: her
 # words. One asking for this body, not two, and no silent re-roll before it
 # (her ruling, 2026-12-24: she is live, and "a silent re-roll would be the
@@ -341,6 +346,9 @@ class Completion:
     turn_elapsed: float = 0.0
     via: str = ""
     why: str = ""
+    # how many times this turn she was told an answer came back empty and
+    # asked again — so the record can count it without digging in a desk
+    asked_again: int = 0
 
     @property
     def calls(self) -> list[Call]:
@@ -396,6 +404,8 @@ class Completion:
             meta["written"] = list(self.written)
             meta["mutters"] = self.mutters
             meta["turn_elapsed"] = round(self.turn_elapsed, 1)
+        if self.asked_again:
+            meta["asked_again"] = self.asked_again
         if self.via:
             meta["via"] = self.via
             if self.via == "echo":
@@ -819,12 +829,13 @@ class TurnUnended(GenerationFailed):
 
 
 class WireEmpty(GenerationFailed):
-    """She had acted this turn and the wire handed back no words — and none
-    again when she was told and asked once more. Not her quiet (she has
-    `pass`): the machinery's fault, raised like any failed call so nothing
-    is posted and the record says what happened. `meta` is what her hands
-    had done before it, for the error's row — a write that landed stays
-    counted — and the thinking behind the empty answers, kept as thinking."""
+    """The wire handed back no words. After she had acted: none again when
+    she was told and asked once more. On a fresh desk: none even after the
+    re-roll. Not her quiet either way (she has `pass`): the machinery's
+    fault, raised like any failed call so nothing is posted and the record
+    says what happened. `meta` is what her hands had done before it, for
+    the error's row — a write that landed stays counted — and the thinking
+    behind the empty answers, kept as thinking."""
 
     def __init__(self, reason: str, elapsed: float, meta: dict[str, Any]) -> None:
         super().__init__(reason, elapsed)
@@ -855,6 +866,7 @@ async def _take_turn(
     budget_said = False
     asked_again = False  # after an empty answer that followed a verb
     empty_thinking = ""
+    askings = 0  # over the whole turn, for the record
     verbs, _ = offered()
 
     def open_page(path: str) -> str:
@@ -886,6 +898,7 @@ async def _take_turn(
             written=tuple(written),
             mutters=mutters,
             turn_elapsed=elapsed,
+            asked_again=askings,
             **how,
         )
 
@@ -906,6 +919,7 @@ async def _take_turn(
             empty_thinking = completion.reasoning.strip() or empty_thinking
             if not asked_again:
                 asked_again = True
+                askings += 1
                 logging.warning(
                     "empty answer after she had acted — she is told, and asked once more"
                 )
@@ -924,12 +938,37 @@ async def _take_turn(
                 elapsed,
                 {
                     "empty_after_call": True,
-                    "asked_again": 1,
+                    "asked_again": askings,
                     "calls": calls_made,
                     "opened": list(opened),
                     "written": list(written),
                     "mutters": mutters,
                     "reasoning": empty_thinking,
+                    "finish_reason": completion.finish_reason,
+                    "model": completion.model,
+                },
+            )
+        if completion.is_empty:
+            # A fresh desk — she has called no verb — and the wire came back
+            # with no words even after its re-roll. That is not speech and
+            # not her quiet: nothing is sent to chat (an empty line in her
+            # voice was once sent, and laid in her window as hers), the turn
+            # fails as the machinery's, and her window says so in the
+            # machinery's own name. (Her ruling, 2026-12-24.)
+            fault = "the wire returned no words on a fresh desk — not a chosen quiet"
+            logging.warning(
+                f"{fault} (after {completion.attempts} roll(s); reasoning had "
+                f"{len(completion.reasoning)} chars; "
+                f"finish_reason={completion.finish_reason!r})"
+            )
+            conversation.chatlog.append(machinery_line(FRESH_EMPTY_MARK))
+            raise WireEmpty(
+                fault,
+                elapsed,
+                {
+                    "empty_fresh_desk": True,
+                    "attempts": completion.attempts,
+                    "reasoning": completion.reasoning,
                     "finish_reason": completion.finish_reason,
                     "model": completion.model,
                 },
@@ -963,6 +1002,8 @@ async def _take_turn(
                 mutter,
                 generation_id=generation_id,
                 mark_beside_call=mark_echoed,
+                # whether she is told these words were kept (below)
+                told_kept=not mark_echoed,
                 **completion.capture_meta(),
             )
             # She is told, in the verb's own result, that those words were

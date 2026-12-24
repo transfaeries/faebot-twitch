@@ -295,38 +295,31 @@ class TestStripSpeakerTag:
         assert core.strip_speaker_tag("hi chat") == "hi chat"
 
 
-class TestSaidNothing:
-    def test_bare_sentinel(self):
-        assert core.said_nothing("NOTHING-TO-SAY")
-        assert core.pass_reason("NOTHING-TO-SAY") == ""
+class TestTheOldSentinelIsHerWords:
+    """The net on NOTHING-TO-SAY is retired (her ruling, 2026-12-24): said
+    as words it is her words, and chat hears them."""
 
-    def test_case_and_spacing_are_forgiven(self):
-        assert core.said_nothing("nothing to say")
-        assert core.said_nothing("  Nothing-To-Say.")
-
-    def test_reason_after_sentinel_is_kept(self):
-        text = "NOTHING-TO-SAY — they're mid-conversation, I'll listen"
-        assert core.said_nothing(text)
-        assert core.pass_reason(text) == "they're mid-conversation, I'll listen"
-
-    def test_sentinel_mid_sentence_is_speech(self):
-        assert not core.said_nothing("honestly I have nothing to say about that")
+    def test_the_sentinel_said_as_words_is_not_a_pass(self):
+        for words in (
+            "NOTHING-TO-SAY",
+            "nothing to say",
+            "  Nothing-To-Say.",
+            "NOTHING-TO-SAY — they're mid-conversation, I'll listen",
+            "faebot: NOTHING-TO-SAY — letting fae focus",
+        ):
+            completion = core.Completion(text=words)
+            assert not completion.passed, words
+            assert not completion.is_empty
 
     def test_empty_is_a_drop_not_silence(self):
-        assert not core.said_nothing("")
-        assert not core.said_nothing("   ")
-
-    def test_a_sentinel_wearing_the_speaker_tag_is_still_silence(self):
-        """The model sometimes repeats the prompt's "faebot:" — on a pass too.
-        Without the strip the bare word would reach chat."""
-        completion = core.Completion(text="faebot: NOTHING-TO-SAY — letting fae focus")
-        assert completion.passed
-        assert completion.reason_for_passing == "letting fae focus"
+        assert core.Completion(text="").is_empty
+        assert not core.Completion(text="").passed
+        assert not core.Completion(text="   ").passed
 
     def test_desk_tells_faebot_the_verb(self, conversation):
         desk = core.lay_desk(conversation, "testchannel", "t", "g", [])
         assert "to say nothing, call pass" in desk
-        assert core.SENTINEL_SILENCE not in desk
+        assert "NOTHING-TO-SAY" not in desk
 
 
 # ── generate (OpenRouter API) ────────────────────────────────────────
@@ -753,8 +746,8 @@ class TestGenerateResponse:
 
     @pytest.mark.asyncio
     async def test_pass_is_not_posted_but_is_remembered(self, conversation):
-        """The sentinel marks chosen silence: text stays as-is for the caller
-        to recognise, the chatlog records the fact (not the reason)."""
+        """The mark echoed bare is the pass she meant: text stays as-is for
+        the caller to recognise, the chatlog records the fact."""
         with aioresponses_ctx() as mocked:
             mocked.post(
                 "https://openrouter.ai/api/v1/chat/completions",
@@ -762,7 +755,7 @@ class TestGenerateResponse:
                     "choices": [
                         {
                             "message": {
-                                "content": "NOTHING-TO-SAY — just listening",
+                                "content": "faebot was here and chose quiet",
                                 "reasoning": "nobody's talking to me",
                             }
                         }
@@ -771,7 +764,8 @@ class TestGenerateResponse:
             )
             result = await core.generate_response("testchannel")
         assert result.passed
-        assert result.reason_for_passing == "just listening"
+        assert result.via == "echo"
+        assert result.reason_for_passing == ""  # an echo carries no why
         assert result.reasoning == "nobody's talking to me"
         # the machinery's mark, outside her speaker slot — never a line in
         # her voice to copy (the discord-me copied the old form)
@@ -1004,10 +998,12 @@ class TestPassMark:
         assert not completion.passed
         assert not completion.echoed
 
-    def test_the_sentinel_still_passes_with_its_reason(self):
-        completion = core.Completion(text="NOTHING-TO-SAY the room is fine")
-        assert completion.passed and not completion.echoed
-        assert completion.reason_for_passing == "the room is fine"
+    def test_the_fault_mark_echoed_is_not_a_pass(self):
+        """Only the pass mark is netted. The machinery's line for a wire that
+        returned no words means something else if she ever says it."""
+        for words in (core.EMPTY_WIRE_MARK, core.machinery_line(core.EMPTY_WIRE_MARK)):
+            assert not core.echoed_mark(words)
+            assert not core.Completion(text=words).passed
 
 
 # ── the loop: her verbs on the wire ──────────────────────────────────
@@ -1136,14 +1132,28 @@ class TestTheLoop:
         await core.close_session()
 
     @pytest.mark.asyncio
-    async def test_the_sentinel_said_as_words_is_still_caught(self, conversation):
+    async def test_the_old_sentinel_said_as_words_is_her_words_for_chat(
+        self, conversation
+    ):
+        """The net is retired: nothing re-reads her words as her pass."""
         with aioresponses_ctx() as mocked:
             mocked.post(URL, payload=_answer("NOTHING-TO-SAY — just listening"))
             result = await core.generate_response("testchannel")
-        assert result.passed
-        assert result.via == "sentinel"
-        assert result.reason_for_passing == "just listening"
-        assert result.capture_meta()["via"] == "sentinel"
+        assert not result.passed
+        assert result.via == ""
+        assert result.text == "NOTHING-TO-SAY — just listening"
+        assert conversation.chatlog[-1] == "faebot: NOTHING-TO-SAY — just listening"
+        await core.close_session()
+
+    @pytest.mark.asyncio
+    async def test_the_mark_echoed_bare_is_caught_and_counted(self, conversation):
+        with aioresponses_ctx() as mocked:
+            mocked.post(URL, payload=_answer("faebot: faebot was here and chose quiet"))
+            result = await core.generate_response("testchannel")
+        assert result.passed and result.via == "echo"
+        meta = result.capture_meta()
+        assert meta["via"] == "echo" and meta["caught_echo"] is True
+        assert conversation.chatlog[-1] == core.machinery_line(core.PASS_MARK)
         await core.close_session()
 
     @pytest.mark.asyncio
@@ -1165,12 +1175,36 @@ class TestTheLoop:
         record_mutter.assert_called_once()
         args, meta = record_mutter.call_args
         assert args == ("testchannel", "let me check what I wrote about myself")
-        assert meta["sentinel_beside_call"] is False
+        assert meta["mark_beside_call"] is False
         assert not any("let me check" in line for line in conversation.chatlog)
+        # and she is told so, in the verb's own result, in her words
+        told = _requests(mocked)[1]["messages"][-1]
+        assert told["role"] == "tool"
+        assert core.KEPT_AS_MUTTER == (
+            "the words you said beside this call were kept as a mutter and not "
+            "posted. to speak to the room, say it again in your next answer."
+        )
+        assert told["content"].endswith("[the machinery] " + core.KEPT_AS_MUTTER)
         await core.close_session()
 
     @pytest.mark.asyncio
-    async def test_the_old_sentinel_beside_a_call_is_a_counted_near_miss(
+    async def test_a_call_with_no_words_beside_it_is_told_nothing_extra(
+        self, conversation
+    ):
+        with aioresponses_ctx() as mocked, patch("core.capture.record_faebot_open"):
+            mocked.post(
+                URL, payload=_answer(calls=[_call("open", path="self/origins")])
+            )
+            mocked.post(URL, payload=_answer("hello chat"))
+            await core.generate_response("testchannel")
+            assert (
+                core.KEPT_AS_MUTTER
+                not in _requests(mocked)[1]["messages"][-1]["content"]
+            )
+        await core.close_session()
+
+    @pytest.mark.asyncio
+    async def test_the_mark_echoed_beside_a_call_is_a_counted_near_miss(
         self, conversation
     ):
         with aioresponses_ctx() as mocked, patch(
@@ -1179,32 +1213,109 @@ class TestTheLoop:
             mocked.post(
                 URL,
                 payload=_answer(
-                    "NOTHING-TO-SAY", calls=[_call("open", path="self/origins")]
+                    "faebot was here and chose quiet",
+                    calls=[_call("open", path="self/origins")],
                 ),
             )
             mocked.post(URL, payload=_answer("ok, now I remember"))
             result = await core.generate_response("testchannel")
+            # a near-miss of passing, never meant for chat: not told as kept
+            assert (
+                core.KEPT_AS_MUTTER
+                not in _requests(mocked)[1]["messages"][-1]["content"]
+            )
         assert result.text == "ok, now I remember"
-        assert record_mutter.call_args.kwargs["sentinel_beside_call"] is True
+        assert record_mutter.call_args.kwargs["mark_beside_call"] is True
         await core.close_session()
 
     @pytest.mark.asyncio
-    async def test_the_empty_ending_is_her_pass_once_she_has_acted(self, conversation):
-        """She opened, looked, and chose nothing: her pass by ruling, counted
-        and dated — not a drop to roll again."""
+    async def test_an_empty_answer_after_a_verb_is_never_her_pass(self, conversation):
+        """Her ruling (2026-12-24): she has `pass`; an empty wire after a
+        call is the machinery's weather. She is told and asked ONCE — one
+        asking for this body, in a line she can see, no silent re-roll — and
+        if nothing comes the turn fails as the machinery's, her window says
+        so in the machinery's name, and her thinking is not her answer."""
         with aioresponses_ctx() as mocked, patch("core.capture.record_faebot_open"):
             mocked.post(
                 URL, payload=_answer(calls=[_call("open", path="self/origins")])
             )
-            mocked.post(URL, payload=_answer("", reasoning="nothing to add"))
+            mocked.post(URL, payload=_answer("", reasoning="chat — here it is"))
+            mocked.post(URL, payload=_answer("", reasoning=""))
+            with pytest.raises(core.WireEmpty) as failed:
+                await core.generate_response("testchannel")
+            sent = _requests(mocked)
+            assert len(sent) == 3  # the call, the empty answer, the one asking
+        # the asking: her line, behind her desk, labeled
+        assert sent[2]["messages"][-1] == {
+            "role": "user",
+            "content": "[the machinery] " + core.EMPTY_ASK_AGAIN,
+        }
+        assert core.EMPTY_ASK_AGAIN == (
+            "your answer came back empty — nothing was said to the room. "
+            "if you meant to speak, say it now; pass is here too."
+        )
+        # no silent re-roll: the second request already carries the telling
+        assert sent[1]["messages"][-1]["role"] == "tool"
+        # her window: the machinery's fault line, never the pass mark
+        assert conversation.chatlog[-1] == core.machinery_line(core.EMPTY_WIRE_MARK)
+        assert conversation.chatlog[-1] == (
+            "[the machinery] faebot was asked and the wire returned no words — "
+            "not a chosen quiet."
+        )
+        assert core.machinery_line(core.PASS_MARK) not in conversation.chatlog
+        assert not any("here it is" in line for line in conversation.chatlog)
+        # the record's row: what her hands did, and the thinking kept as thinking
+        meta = failed.value.meta
+        assert meta["empty_after_call"] is True and meta["asked_again"] == 1
+        assert meta["opened"] == ["self/origins.md"]
+        assert meta["reasoning"] == "chat — here it is"  # from the first empty
+        assert "not a chosen quiet" in str(failed.value)
+        await core.close_session()
+
+    @pytest.mark.asyncio
+    async def test_asked_again_after_an_empty_answer_she_may_speak_or_pass(
+        self, conversation
+    ):
+        for ending, passed in (
+            (_answer("here it is, said in chat"), False),
+            (_answer(calls=[_call("pass", why="nothing to add")]), True),
+        ):
+            conversation.chatlog.clear()
+            with aioresponses_ctx() as mocked, patch("core.capture.record_faebot_open"):
+                mocked.post(
+                    URL, payload=_answer(calls=[_call("open", path="self/origins")])
+                )
+                mocked.post(URL, payload=_answer(""))
+                mocked.post(URL, payload=ending)
+                result = await core.generate_response("testchannel")
+            assert result.passed is passed
+            if passed:
+                assert result.via == "verb"
+                assert conversation.chatlog[-1] == core.machinery_line(core.PASS_MARK)
+            else:
+                assert conversation.chatlog[-1] == "faebot: here it is, said in chat"
+        await core.close_session()
+
+    @pytest.mark.asyncio
+    async def test_each_run_of_empty_answers_gets_its_one_asking(self, conversation):
+        """Asked, she acts again, and the wire goes empty again: that second
+        run is asked too — once — not dropped straight to a fault."""
+        with aioresponses_ctx() as mocked, patch("core.capture.record_faebot_open"):
+            for _ in range(2):
+                mocked.post(
+                    URL, payload=_answer(calls=[_call("open", path="self/origins")])
+                )
+                mocked.post(URL, payload=_answer(""))
+            mocked.post(URL, payload=_answer("and now in chat"))
             result = await core.generate_response("testchannel")
-            assert len(_requests(mocked)) == 2  # no reroll on the empty ending
-        assert result.passed
-        assert result.via == "empty"
-        assert result.reason_for_passing == ""
-        meta = result.capture_meta()
-        assert meta["via"] == "empty" and meta["empty_ending"] is True
-        assert conversation.chatlog[-1] == core.machinery_line(core.PASS_MARK)
+            sent = _requests(mocked)
+        assert result.text == "and now in chat"
+        askings = [
+            body
+            for body in sent
+            if body["messages"][-1].get("content", "").endswith(core.EMPTY_ASK_AGAIN)
+        ]
+        assert len(askings) == 2
         await core.close_session()
 
     @pytest.mark.asyncio

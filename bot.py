@@ -340,6 +340,9 @@ class Faebot(commands.Bot, FaebotCommands):
                 generation_id=generation_id,
                 trigger_type=trigger_type,
                 elapsed=getattr(e, "elapsed", None),
+                # what a failure knows of the turn it ended (an empty wire
+                # after she had acted: what her hands did, kept in the row)
+                **getattr(e, "meta", {}),
             )
             return "failed"
 

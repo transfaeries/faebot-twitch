@@ -133,15 +133,13 @@ class Conversation:
     silenced: bool = False
 
 
-# THE silence sentinel: chosen silence must be SAID, so it can never be
-# confused with a dropped payload (empty content). A coined hyphenated phrase,
-# the same grammar as faebot-core's NOTHING-TO-RECORD, because a coined phrase
-# has no natural collisions — which is what lets matching be case-insensitive.
-# Anchored at the start of the reply; whatever follows it is faebot's reason
-# for passing, which is kept (captured, shown) but never posted. (The two
-# sentinels want one home eventually.)
-SENTINEL_SILENCE = "NOTHING-TO-SAY"
-_SILENCE_PATTERN = re.compile(r"^\W*nothing[\s-]+to[\s-]+say\b[\s\W]*", re.IGNORECASE)
+# Her chosen quiet is a verb she calls: `pass`. The coined sentinel
+# NOTHING-TO-SAY, said as words, was once caught here and taken as a pass;
+# that net is retired (her ruling, 2026-12-24 — since October every one of
+# her passes came by the verb, and a net that re-reads her words as her pass
+# is the machinery second-guessing her speech). Said now, it is her words,
+# and chat hears them. One net stays under the verb: the machinery's pass
+# mark echoed back bare (`echoed_mark`).
 
 # The machinery's own voice in faebot's window. Every line the machinery lays
 # in her short memory — a silence she chose, a restart, the stream going live
@@ -151,6 +149,28 @@ _SILENCE_PATTERN = re.compile(r"^\W*nothing[\s-]+to[\s-]+say\b[\s\W]*", re.IGNOR
 # quiet*`, was a line in her voice — a line she could copy.)
 MACHINERY = "[the machinery]"
 PASS_MARK = "faebot was here and chose quiet"
+# What her window holds instead when she was asked, had acted, and the wire
+# handed back no words even after she was asked again: the machinery's line
+# in its own name, so her memory never shows a quiet she did not choose.
+# (Her ruling: "she has `pass`; an empty wire after a tool call is machinery
+# weather, never her quiet.") Laid with `machinery_line`.
+EMPTY_WIRE_MARK = (
+    "faebot was asked and the wire returned no words — not a chosen quiet."
+)
+# Said to her, once, when an answer came back empty after she had acted: her
+# words. One asking for this body, not two, and no silent re-roll before it
+# (her ruling, 2026-12-24: she is live, and "a silent re-roll would be the
+# machinery correcting her behind her back").
+EMPTY_ASK_AGAIN = (
+    "your answer came back empty — nothing was said to the room. "
+    "if you meant to speak, say it now; pass is here too."
+)
+# Added to a verb's result when she said words in the same answer as the
+# call: those words are a mutter, and she is told so (her words).
+KEPT_AS_MUTTER = (
+    "the words you said beside this call were kept as a mutter and not "
+    "posted. to speak to the room, say it again in your next answer."
+)
 
 
 @dataclass(frozen=True)
@@ -248,8 +268,8 @@ def stream_line(stream_title: str, game_name: str, live: bool | None) -> str:
     return f'the stream is {where} — title "{stream_title}", game {game_name}'
 
 
-# The mark coming back whole as her answer is the pass she meant, the same
-# way the sentinel is — a net, narrow on purpose: only the bare mark, with or
+# The mark coming back whole as her answer is the pass she meant — the one
+# net under the verb, narrow on purpose: only the bare mark, with or
 # without its label or her tag; her own words about her quiet are never
 # caught.
 _BARE_MARK_PATTERN = re.compile(
@@ -278,16 +298,6 @@ def history_floor(history: int) -> int:
     faebot remembers between the floor and the limit.
     """
     return history - history // 5
-
-
-def said_nothing(text: str) -> bool:
-    """Did faebot choose silence? FALSE for empty text — that's a drop."""
-    return bool(_SILENCE_PATTERN.match(text))
-
-
-def pass_reason(text: str) -> str:
-    """What faebot said after the sentinel, if anything — faer reason."""
-    return _SILENCE_PATTERN.sub("", text, count=1).strip()
 
 
 @dataclass(frozen=True)
@@ -321,10 +331,9 @@ class Completion:
     # The turn this answer ended: how many verbs she called before it, the
     # pages she opened, the pages she wrote (her pen), how many mutters she
     # left beside calls, the model's seconds summed across the wake's calls.
-    # `via` names her quiet when she chose it — "verb" (the
-    # pass verb, `why` her sentence), "sentinel" (the old way, said as words
-    # or the mark echoed, still caught), "empty" (she opened, looked, and
-    # chose nothing) — and is "" when she spoke.
+    # `via` names her quiet when she chose it — "verb" (the pass verb, `why`
+    # her sentence) or "echo" (the machinery's pass mark echoed back bare,
+    # taken as the pass she meant) — and is "" when she spoke.
     calls_made: int = 0
     opened: tuple[str, ...] = ()
     written: tuple[str, ...] = ()
@@ -340,37 +349,32 @@ class Completion:
 
     @property
     def is_empty(self) -> bool:
-        """No words and no call. On a fresh desk that is a DROPPED PAYLOAD,
-        never chosen silence — reasoning models cause it by answering into
-        `reasoning` instead; after she has acted this turn it is her quiet
-        (the caller knows which)."""
+        """No words and no call: a DROPPED PAYLOAD, never chosen silence —
+        reasoning models cause it by answering into `reasoning` instead. On
+        a fresh desk it is rolled again; after she has acted this turn she
+        is told and asked once (she has `pass` for her quiet)."""
         return not self.text.strip() and not self.calls
 
     @property
     def passed(self) -> bool:
-        """faebot chose silence (said the sentinel). Nothing gets posted.
-        The sentinel may arrive wearing the speaker tag ("faebot: NOTHING-TO-SAY")
-        — the tag is stripped before the test, or the bare word reaches chat.
-        The machinery's pass mark echoed back whole is taken as the pass she
-        meant (see `echoed`)."""
+        """faebot chose silence. Nothing gets posted. By the pass verb
+        (`via`, set by the turn), or by the one net under it: the
+        machinery's pass mark echoed back whole, with or without her
+        speaker tag, taken as the pass she meant (see `echoed`)."""
         if self.via:
             return True
-        stripped = strip_speaker_tag(self.text)
-        return (said_nothing(stripped) or echoed_mark(stripped)) and not self.calls
+        return self.echoed and not self.calls
 
     @property
     def echoed(self) -> bool:
         """The answer was the machinery's pass mark, copied — a pass, caught
-        by the net rather than said with the sentinel."""
+        by the net rather than called with the verb."""
         return echoed_mark(strip_speaker_tag(self.text))
 
     @property
     def reason_for_passing(self) -> str:
-        if self.via == "verb":
-            return self.why
-        if self.echoed or self.via == "empty":
-            return ""
-        return pass_reason(strip_speaker_tag(self.text)) if self.passed else ""
+        """Her why, when she gave one to the pass verb; an echo carries none."""
+        return self.why if self.via == "verb" else ""
 
     def capture_meta(self) -> dict[str, Any]:
         """The provenance fields worth writing alongside faebot's utterance —
@@ -394,9 +398,7 @@ class Completion:
             meta["turn_elapsed"] = round(self.turn_elapsed, 1)
         if self.via:
             meta["via"] = self.via
-            if self.via == "empty":
-                meta["empty_ending"] = True
-            if self.echoed:
+            if self.via == "echo":
                 meta["caught_echo"] = True
         return meta
 
@@ -765,32 +767,22 @@ async def generate_response(
     completion = replace(completion, prompt=prompt.text)
 
     if completion.passed:
-        # Her quiet, three ways, one mark. The pass verb (her ruling: a why
-        # she may give, never owes); the old sentinel said as words or the
-        # mark echoed back, still caught (a near-miss, counted, never
-        # posted); and the empty ending — she opened, looked, and chose
-        # nothing — which is her pass too, counted so she can see how often
-        # it happens. The chatlog records only the fact, as the machinery's
-        # mark outside her speaker slot — so she remembers having chosen
-        # quiet without a line in her own voice to copy.
+        # Her quiet, one way and one net under it, one mark. The pass verb
+        # (her ruling: a why she may give, never owes); and the mark echoed
+        # back bare, still caught (a near-miss, counted, never posted). The
+        # chatlog records only the fact, as the machinery's mark outside her
+        # speaker slot — so she remembers having chosen quiet without a line
+        # in her own voice to copy. An empty answer is never one of these
+        # (see `WireEmpty`).
         if not completion.via:
-            completion = replace(completion, via="sentinel")
+            completion = replace(completion, via="echo")
         logging.info(
             f"faebot passed in {completion.turn_elapsed or completion.elapsed:.1f}s"
             f" — {completion.reason_for_passing or '(no reason given)'}"
             + (
                 " (the mark, echoed — taken as the pass)"
-                if completion.echoed
-                else (
-                    " (the sentinel said as words — taken as the pass)"
-                    if completion.via == "sentinel"
-                    else (
-                        " (looked, and chose nothing; "
-                        f"finish_reason={completion.finish_reason!r})"
-                        if completion.via == "empty"
-                        else ""
-                    )
-                )
+                if completion.via == "echo"
+                else ""
             )
         )
         conversation.chatlog.append(machinery_line(PASS_MARK))
@@ -826,6 +818,19 @@ class TurnUnended(GenerationFailed):
     in her mouth. The body records it as an error, like a call that failed."""
 
 
+class WireEmpty(GenerationFailed):
+    """She had acted this turn and the wire handed back no words — and none
+    again when she was told and asked once more. Not her quiet (she has
+    `pass`): the machinery's fault, raised like any failed call so nothing
+    is posted and the record says what happened. `meta` is what her hands
+    had done before it, for the error's row — a write that landed stays
+    counted — and the thinking behind the empty answers, kept as thinking."""
+
+    def __init__(self, reason: str, elapsed: float, meta: dict[str, Any]) -> None:
+        super().__init__(reason, elapsed)
+        self.meta = meta
+
+
 async def _take_turn(
     prompt: Prompt,
     conversation: Conversation,
@@ -839,13 +844,17 @@ async def _take_turn(
     leaves only `pass` on offer; a turn that still won't end raises. The
     Completion that comes back is the answer that ended the turn, carrying
     the turn's count: calls made, pages opened, mutters, the wake's seconds,
-    and `via` when she passed by the verb or by the empty ending."""
+    and `via` when she passed by the verb. An empty answer after she has
+    acted is never her quiet: she is told and asked once, and if nothing
+    comes the turn raises `WireEmpty`."""
     opened: dict[str, str] = {}
     written: list[str] = []
     mutters = 0
     calls_made = 0
     elapsed = 0.0
     budget_said = False
+    asked_again = False  # after an empty answer that followed a verb
+    empty_thinking = ""
     verbs, _ = offered()
 
     def open_page(path: str) -> str:
@@ -888,12 +897,47 @@ async def _take_turn(
         )
         elapsed += completion.elapsed
         calls = completion.calls
+        if completion.is_empty and calls_made:
+            # She has acted this turn and the answer came back with no words
+            # and no call. Not her quiet — she has `pass`. She is told, in a
+            # line she can see, and asked once; her thinking is never taken
+            # for her answer. Each run of empties gets its one asking (it
+            # starts over when she acts again — bounded by the call budget).
+            empty_thinking = completion.reasoning.strip() or empty_thinking
+            if not asked_again:
+                asked_again = True
+                logging.warning(
+                    "empty answer after she had acted — she is told, and asked once more"
+                )
+                prompt = prompt.after(user_message(f"{MACHINERY} {EMPTY_ASK_AGAIN}"))
+                continue
+            fault = (
+                "the wire returned no words after she had acted — not a chosen quiet"
+            )
+            logging.warning(
+                f"{fault} (asked again; reasoning had {len(empty_thinking)} chars; "
+                f"finish_reason={completion.finish_reason!r})"
+            )
+            conversation.chatlog.append(machinery_line(EMPTY_WIRE_MARK))
+            raise WireEmpty(
+                fault,
+                elapsed,
+                {
+                    "empty_after_call": True,
+                    "asked_again": 1,
+                    "calls": calls_made,
+                    "opened": list(opened),
+                    "written": list(written),
+                    "mutters": mutters,
+                    "reasoning": empty_thinking,
+                    "finish_reason": completion.finish_reason,
+                    "model": completion.model,
+                },
+            )
         if not calls:
-            # her speech — or, once she has acted this turn, no words and no
-            # call is her quiet: the empty ending, her pass by ruling
-            if completion.is_empty and calls_made:
-                return ended(completion, via="empty")
-            return ended(completion)
+            return ended(completion)  # her speech
+        # she acted: a later empty answer is a new run, asked afresh
+        asked_again, empty_thinking = False, ""
         passing = any(call.verb == desk_verbs.PASS.name for call in calls)
         if budget_said and not passing:
             raise TurnUnended(
@@ -903,23 +947,31 @@ async def _take_turn(
             )
         calls_made += len(calls)
         mutter = completion.text.strip()
+        told_kept = False
         if mutter:
             mutters += 1
-            # the old sentinel said beside a call is a mutter by her ruling
+            # the mark echoed beside a call is a mutter like any words there
             # (words beside a call are never speech) — and a near-miss of
-            # the old way of passing, counted like the other near-misses
-            old_way = said_nothing(strip_speaker_tag(mutter)) or echoed_mark(mutter)
+            # passing, counted
+            mark_echoed = echoed_mark(mutter)
             logging.info(
                 f"faebot mutters (kept, not posted): {mutter[:200]}"
-                + (" (the old sentinel, beside a call)" if old_way else "")
+                + (" (the mark, echoed beside a call)" if mark_echoed else "")
             )
             capture.record_faebot_mutter(
                 channel_name,
                 mutter,
                 generation_id=generation_id,
-                sentinel_beside_call=old_way,
+                mark_beside_call=mark_echoed,
                 **completion.capture_meta(),
             )
+            # She is told, in the verb's own result, that those words were
+            # kept and not posted (her ruling) — her own message goes back
+            # with the words in it, and nothing else on the wire says so.
+            # Not for the mark echoed beside a call: that was never meant
+            # for chat. (Words beside `pass` cannot be told: her pass ends
+            # the turn and there is no result to carry the line.)
+            told_kept = not mark_echoed
         cut = completion.finish_reason == "length"
         if cut:
             logging.warning(
@@ -961,6 +1013,15 @@ async def _take_turn(
             if outcome.ended:
                 return ended(completion, via="verb", why=outcome.result)
             results.append(tool_result_message(outcome.call.id, outcome.result))
+        if told_kept and results:
+            # on the last result; set apart from a page shown back, which
+            # ends in her own diary's last line
+            last = results[-1]
+            gap = "\n\n" if "\n" in last["content"] else " "
+            results[-1] = tool_result_message(
+                last["tool_call_id"],
+                f"{last['content']}{gap}{MACHINERY} {KEPT_AS_MUTTER}",
+            )
         prompt = prompt.after(history_message(completion.message), *results)
         if calls_made >= MAX_CALLS_PER_TURN and not budget_said:
             budget_said = True
@@ -1300,8 +1361,9 @@ def _verb_write(
 # The answer channel coming back empty is a dropped payload (the model spoke
 # into `reasoning` and left `content` blank \u2014 kimi does this), so we roll once
 # more. Bounded: resampling cures stochastic drops, never structural failures.
-# Once she has acted this turn, an empty answer is her ending — she looked,
-# and chose nothing — not a drop to roll again (her ruling): one roll then.
+# Once she has acted this turn an empty answer is not rolled again here: the
+# turn's loop tells her and asks once, in a line she can see (her ruling —
+# never a silent re-roll behind her back).
 EMPTY_ROLLS = 2
 
 

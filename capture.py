@@ -165,11 +165,11 @@ def record_faebot_message(channel_name: str, text: str, **meta) -> None:
 
 
 def record_faebot_pass(channel_name: str, reason: str, **meta) -> None:
-    """Record faebot choosing silence — a generation that ended in the silence
-    sentinel, so nothing was posted. Its own kind, because "thought about it
-    and stayed quiet" is a real act, distinct from both a message and an
-    absence; `reason` is what fae said after the sentinel (may be empty) and
-    `meta` carries the reasoning channel like record_faebot_message does.
+    """Record faebot choosing silence — a turn that ended in her pass, so
+    nothing was posted. Its own kind, because "thought about it and stayed
+    quiet" is a real act, distinct from both a message and an absence;
+    `reason` is the why she gave the pass verb (may be empty) and `meta`
+    carries the reasoning channel like record_faebot_message does.
     """
     if not is_enabled():
         return

@@ -1176,6 +1176,8 @@ class TestTheLoop:
         args, meta = record_mutter.call_args
         assert args == ("testchannel", "let me check what I wrote about myself")
         assert meta["mark_beside_call"] is False
+        assert meta["told_kept"] is True  # countable: she was told
+        assert "asked_again" not in result.capture_meta()  # nothing came back empty
         assert not any("let me check" in line for line in conversation.chatlog)
         # and she is told so, in the verb's own result, in her words
         told = _requests(mocked)[1]["messages"][-1]
@@ -1226,6 +1228,7 @@ class TestTheLoop:
             )
         assert result.text == "ok, now I remember"
         assert record_mutter.call_args.kwargs["mark_beside_call"] is True
+        assert record_mutter.call_args.kwargs["told_kept"] is False
         await core.close_session()
 
     @pytest.mark.asyncio
@@ -1289,6 +1292,9 @@ class TestTheLoop:
                 mocked.post(URL, payload=ending)
                 result = await core.generate_response("testchannel")
             assert result.passed is passed
+            # that she was told and asked is on her answer's own row
+            assert result.asked_again == 1
+            assert result.capture_meta()["asked_again"] == 1
             if passed:
                 assert result.via == "verb"
                 assert conversation.chatlog[-1] == core.machinery_line(core.PASS_MARK)
@@ -1327,6 +1333,35 @@ class TestTheLoop:
             mocked.post(URL, payload=_answer("there we go"))
             result = await core.generate_response("testchannel")
         assert result.text == "there we go" and result.attempts == 2
+        await core.close_session()
+
+    @pytest.mark.asyncio
+    async def test_a_fresh_desk_that_stays_empty_is_a_fault_and_nothing_is_sent(
+        self, conversation
+    ):
+        """She called no verb and the wire came back empty even after its
+        re-roll. Once that was sent to chat as an empty line in her voice;
+        now the turn fails as the machinery's and her window says so — in a
+        line that does not claim she was asked anything (her words)."""
+        before = list(conversation.chatlog)
+        with aioresponses_ctx() as mocked:
+            mocked.post(URL, payload=_answer("", reasoning="chat — hello"))
+            mocked.post(URL, payload=_answer("", reasoning="chat — hello again"))
+            with pytest.raises(core.WireEmpty) as failed:
+                await core.generate_response("testchannel")
+            assert len(_requests(mocked)) == 2  # the answer and its one re-roll
+        assert conversation.chatlog == before + [
+            "[the machinery] the wire returned no words — not a chosen quiet."
+        ]
+        assert (
+            core.FRESH_EMPTY_MARK == "the wire returned no words — not a chosen quiet."
+        )
+        assert not any(line.startswith("faebot:") for line in conversation.chatlog)
+        assert "asked" not in conversation.chatlog[-1]
+        meta = failed.value.meta
+        assert meta["empty_fresh_desk"] is True and meta["attempts"] == 2
+        assert meta["reasoning"] == "chat — hello again"  # kept as thinking, unsent
+        assert "empty_after_call" not in meta
         await core.close_session()
 
     @pytest.mark.asyncio

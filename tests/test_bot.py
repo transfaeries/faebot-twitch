@@ -250,8 +250,18 @@ class TestGenerateAndSend:
                 "choices": [
                     {
                         "message": {
-                            "content": "NOTHING-TO-SAY, they're busy",
+                            "content": "",
                             "reasoning": "ember is mid-sentence",
+                            "tool_calls": [
+                                {
+                                    "id": "call_pass",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "pass",
+                                        "arguments": '{"why": "they\'re busy"}',
+                                    },
+                                }
+                            ],
                         }
                     }
                 ]
@@ -278,6 +288,36 @@ class TestGenerateAndSend:
         event = await asyncio.wait_for(mock_faebot.event_queue.get(), timeout=1.0)
         assert event["type"] == "pass"
         assert event["reason"] == "they're busy"
+
+    @pytest.mark.asyncio
+    async def test_an_empty_wire_after_a_verb_is_recorded_as_a_fault_never_a_pass(
+        self, mock_faebot
+    ):
+        """The turn failed as the machinery's (`core.WireEmpty`): nothing to
+        chat, no pass recorded, and the error's row keeps what her hands did."""
+        core.ensure_conversation("testchannel")
+        mock_channel = MagicMock()
+        mock_channel.send = AsyncMock()
+        mock_faebot.get_channel = MagicMock(return_value=mock_channel)
+        failure = core.WireEmpty(
+            "the wire returned no words after she had acted — not a chosen quiet",
+            2.5,
+            {"empty_after_call": True, "asked_again": 1, "written": ["notes/x.md"]},
+        )
+        with patch("bot.core.generate_response", AsyncMock(side_effect=failure)):
+            with patch("bot.capture.record_faebot_pass") as record_pass, patch(
+                "bot.capture.record_faebot_error"
+            ) as record_error:
+                outcome = await mock_faebot._generate_and_send(
+                    "testchannel", trigger_type="chat"
+                )
+        assert outcome == "failed"
+        mock_channel.send.assert_not_called()
+        record_pass.assert_not_called()
+        args, meta = record_error.call_args
+        assert "not a chosen quiet" in args[1]
+        assert meta["empty_after_call"] is True and meta["asked_again"] == 1
+        assert meta["written"] == ["notes/x.md"] and meta["elapsed"] == 2.5
 
     @pytest.mark.asyncio
     async def test_generation_failure_posts_nothing_and_is_captured(
@@ -635,7 +675,7 @@ class TestGoodnight:
         core.ensure_conversation("testchannel")
         channel = mock_faebot.get_channel("testchannel")
         channel.send = AsyncMock()
-        completion = core.Completion(text="NOTHING-TO-SAY")
+        completion = core.Completion(text="", via="verb", why="resting")
         with patch("bot.core.generate_response", AsyncMock(return_value=completion)):
             with patch("bot.capture.record_restart") as record_restart:
                 with patch("bot.capture.record_faebot_pass"):
